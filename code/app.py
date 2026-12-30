@@ -38,6 +38,7 @@ def enternew():
 @app.route("/addrec", methods = ['POST', 'GET'])
 def addrec():
     if request.method == 'POST':
+        con = None
         try:
             fname = request.form['fname']
             lname = request.form['lname']
@@ -49,20 +50,22 @@ def addrec():
             zip_ = request.form['zip']
             password = request.form['password']
 
-            with sqlite3.connect('database.db') as con:
-                cur = con.cursor()
-                cur.execute(
-                    "INSERT INTO students (name, loginid, email, password, addr, city, zip) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (name, loginid, email, password, addr, city, zip_)
-                )
-                con.commit()
-                msg = "Record successfully added to database"
+            con = sqlite3.connect('database.db')
+            cur = con.cursor()
+            cur.execute(
+                "INSERT INTO students (name, loginid, email, password, addr, city, zip) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (name, loginid, email, password, addr, city, zip_)
+            )
+            con.commit()
+            msg = "Record successfully added to database"
         except Exception as e:
-            con.rollback()
+            if con:
+                con.rollback()
             msg = f"Error in the INSERT: {e}"
         finally:
-            con.close()
-            return render_template('result.html',msg=msg)
+            if con:
+                con.close()
+        return render_template('result.html', msg=msg)
 
 # Route to SELECT all data from the database and display in a table      
 @app.route('/list')
@@ -83,6 +86,8 @@ def list():
 @app.route("/edit", methods=['POST','GET'])
 def edit():
     if request.method == 'POST':
+        con = None
+        rows = []
         try:
             # Use the hidden input value of id from the form to get the rowid
             id = request.form['id']
@@ -91,82 +96,88 @@ def edit():
             con.row_factory = sqlite3.Row
 
             cur = con.cursor()
-            cur.execute("SELECT rowid, * FROM students WHERE rowid = " + id)
+            cur.execute("SELECT rowid, * FROM students WHERE rowid = ?", (id,))
 
             rows = cur.fetchall()
-        except:
-            id=None
+        except Exception:
+            rows = []
         finally:
-            con.close()
-            # Send the specific record of data to edit.html
-            return render_template("edit.html",rows=rows)
+            if con:
+                con.close()
+        # Send the specific record of data to edit.html
+        return render_template("edit.html", rows=rows)
 
 # Route used to execute the UPDATE statement on a specific record in the database
 @app.route("/editrec", methods=['POST','GET'])
 def editrec():
     # Data will be available from POST submitted by the form
     if request.method == 'POST':
+        con = None
         try:
             # Use the hidden input value of id from the form to get the rowid
             rowid = request.form['rowid']
             nm = request.form['nm']
             addr = request.form['add']
             city = request.form['city']
-            zip = request.form['zip']
+            zip_ = request.form['zip']
             loginid = request.form['loginid']
             email = request.form['email']
             password = request.form['password']
 
             # UPDATE a specific record in the database based on the rowid
-            with sqlite3.connect('database.db') as con:
-                cur = con.cursor()
-                cur.execute("UPDATE students SET name='"+nm+"', addr='"+addr+"', city='"+city+"', zip='"+zip+"', loginid='"+loginid+"',email='"+email+"', password='"+password+"' WHERE rowid="+rowid)
-
-                con.commit()
-                msg = "Record successfully edited in the database"
-        except:
-            con.rollback()
-            msg = "Error in the Edit: UPDATE students SET name="+nm+", addr="+addr+", city="+city+", zip="+zip+" loginid="+loginid+",email="+email+", password="+password+" WHERE rowid="+rowid
-
+            con = sqlite3.connect('database.db')
+            cur = con.cursor()
+            cur.execute(
+                "UPDATE students SET name=?, addr=?, city=?, zip=?, loginid=?, email=?, password=? WHERE rowid=?",
+                (nm, addr, city, zip_, loginid, email, password, rowid)
+            )
+            con.commit()
+            msg = "Record successfully edited in the database"
+        except Exception:
+            if con:
+                con.rollback()
+            msg = "Error in the Edit. Please check your input and try again."
         finally:
-            con.close()
-            # Send the transaction message to result.html
-            return render_template('result.html',msg=msg)
+            if con:
+                con.close()
+        # Send the transaction message to result.html
+        return render_template('result.html', msg=msg)
 
 # Route used to DELETE a specific record in the database    
 @app.route("/delete", methods=['POST','GET'])
 def delete():
     if request.method == 'POST':
+        con = None
         try:
-             # Use the hidden input value of id from the form to get the rowid
+            # Use the hidden input value of id from the form to get the rowid
             rowid = request.form['id']
             # Connect to the database and DELETE a specific record based on rowid
-            with sqlite3.connect('database.db') as con:
-                    cur = con.cursor()
-                    cur.execute("DELETE FROM students WHERE rowid="+rowid)
+            con = sqlite3.connect('database.db')
+            cur = con.cursor()
+            cur.execute("DELETE FROM students WHERE rowid = ?", (rowid,))
 
-                    con.commit()
-                    msg = "Record successfully deleted from the database"
-        except:
-            con.rollback()
+            con.commit()
+            msg = "Record successfully deleted from the database"
+        except Exception:
+            if con:
+                con.rollback()
             msg = "Error in the DELETE"
-
         finally:
-            con.close()
-            # Send the transaction message to result.html
-            return render_template('result.html',msg=msg)
+            if con:
+                con.close()
+        # Send the transaction message to result.html
+        return render_template('result.html', msg=msg)
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
-        connection = sqlite3.connect('database.db')
-        cursor = connection.cursor()
         loginid = request.form['loginid']
         password = request.form['password']
-        print(loginid, password)
-        query = "SELECT loginid, password FROM students WHERE loginid=? AND password=?"
-        cursor.execute(query, (loginid, password))
-        results = cursor.fetchall()        
+        with sqlite3.connect('database.db') as connection:
+            cursor = connection.cursor()
+            query = "SELECT loginid, password FROM students WHERE loginid=? AND password=?"
+            cursor.execute(query, (loginid, password))
+            results = cursor.fetchall()
         if not results:
             error_message = 'Invalid login credentials. Please try again.'
             return render_template('login.html', error=error_message)
